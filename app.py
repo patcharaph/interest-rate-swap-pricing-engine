@@ -22,6 +22,18 @@ def money(x: float, decimals: int = 0) -> str:
     return f"{x:,.{decimals}f}"
 
 
+def parse_notional(text: str) -> int | None:
+    """'10,000,000' -> 10000000; None if it is not a whole number >= 0."""
+    digits = text.replace(",", "").strip()
+    return int(digits) if digits.isdecimal() else None
+
+
+def add_notional_commas() -> None:
+    value = parse_notional(st.session_state.notional)
+    if value is not None:
+        st.session_state.notional = f"{value:,}"
+
+
 st.set_page_config(page_title="IRS Pricing Engine", layout="wide")
 st.title("Interest Rate Swap Pricing Engine")
 st.caption("Synthetic zero curve (Nelson-Siegel), continuous compounding, single-curve framework.")
@@ -35,7 +47,7 @@ with st.expander("📖 วิธีใช้ — เริ่มอ่านต�
 
 **ลองตามตัวอย่างนี้:** บริษัทกู้เงิน 10 ล้าน ดอกเบี้ยลอยตัว 5 ปี และกลัวดอกเบี้ยขึ้น จึงทำ Swap แบบ Pay Fixed เพื่อล็อกดอกเบี้ย
 
-1. **Trade:** Notional `10000000`, Maturity `5`, Direction `Pay Fixed`
+1. **Trade:** Notional `10,000,000`, Maturity `5`, Direction `Pay Fixed`
    แล้วปล่อย Fixed rate เป็นค่าเริ่มต้น (= Par rate) → **NPV จะเป็น 0** แปลว่าสัญญายุติธรรมตอนเริ่ม
 2. **Scenario:** ลากแถบ Curve shock ไปที่ `+100` (ดอกเบี้ยขึ้น 1%) → ดู **MTM P&L** ว่าได้กำไรเท่าไร
    แล้วลองลากไป `-100` จะเห็นว่าขาดทุน
@@ -51,8 +63,14 @@ curve = ZeroCurve.from_csv()
 
 with st.sidebar:
     st.header("1. Trade (สัญญา)")
-    notional = st.number_input("Notional (เงินต้นอ้างอิง)", value=10_000_000, step=1_000_000, min_value=0,
-                               help="ยอดเงินต้นที่ใช้คำนวณดอกเบี้ย ไม่มีการแลกเงินต้นจริง")
+    # number_input cannot show thousands separators, so use text and reformat on change
+    st.session_state.setdefault("notional", "10,000,000")
+    notional = parse_notional(st.text_input(
+        "Notional (เงินต้นอ้างอิง)", key="notional", on_change=add_notional_commas,
+        help="ยอดเงินต้นที่ใช้คำนวณดอกเบี้ย ไม่มีการแลกเงินต้นจริง · พิมพ์มี , หรือไม่มีก็ได้"))
+    if notional is None:
+        st.error("Notional ต้องเป็นจำนวนเต็มตั้งแต่ 0 ขึ้นไป เช่น 10,000,000")
+        st.stop()
     maturity = st.selectbox("Maturity (อายุสัญญา, ปี)", [1, 2, 3, 5, 7, 10, 15, 20, 30], index=3)
     direction = st.radio("Direction (ฝั่งของคุณ)", list(DIRECTION_LABEL), format_func=DIRECTION_LABEL.get,
                          help="Pay Fixed ได้กำไรเมื่อดอกเบี้ยขึ้น / Receive Fixed ได้กำไรเมื่อดอกเบี้ยลง")
